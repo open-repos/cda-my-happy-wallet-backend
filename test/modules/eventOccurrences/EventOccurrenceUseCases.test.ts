@@ -127,7 +127,15 @@ const build = (
     {
       findById: async (id, ownerId) =>
         id === 3 && ownerId === OWNER
-          ? { id: 3, ownerId: OWNER, name: "Logement", color: null, icon: null }
+          ? {
+              id: 3,
+              ownerId: OWNER,
+              name: "Logement",
+              color: null,
+              icon: null,
+              parentId: null,
+              emoji: null,
+            }
           : null,
     },
     {

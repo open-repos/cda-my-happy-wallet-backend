@@ -22,6 +22,9 @@ export class OperationAnalyticsController {
 export const toOperationAnalyticsHttpError = (error: unknown): Error => {
   if (error instanceof ErrorException) return error;
   if (error instanceof OperationAnalyticsError) {
+    if (error.code === "ANALYTICS_PARENT_NOT_FOUND") {
+      return new ErrorException(ErrorCode.NotFound);
+    }
     return new ErrorException(
       ErrorCode.ValidationFailed,
       "Analytics request is invalid",

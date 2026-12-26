@@ -11,6 +11,14 @@ import {
   analyticsSql,
 } from "../../../src/modules/analytics/infrastructure";
 import { OperationAnalyticsController } from "../../../src/modules/analytics/presentation";
+import {
+  OneOffOperationController,
+  OneOffOperationUseCases,
+  OperationCategoryUseCases,
+  PrismaOneOffOperationRepository,
+  PrismaOperationCategoryRepository,
+} from "../../../src/modules/operations";
+import { createOneOffOperationRouter } from "../../../src/routes/oneOffOperations";
 import { createAnalyticsRouter } from "../../../src/routes/analytics";
 import { ErrorCode, ErrorException } from "../../../src/utils/errors";
 
@@ -41,6 +49,9 @@ const cleanDatabase = async () => {
     where: { userId: { in: userIds } },
   });
   await prisma.operationCategory.deleteMany({
+    where: { userId: { in: userIds }, parentId: { not: null } },
+  });
+  await prisma.operationCategory.deleteMany({
     where: { userId: { in: userIds } },
   });
   await prisma.utilisateur.deleteMany({ where: { id: { in: userIds } } });
@@ -56,6 +67,20 @@ const buildApp = (ids: { owner: number; other: number }) => {
     next();
   };
   const app = express();
+  const categories = new PrismaOperationCategoryRepository(prisma);
+  app.use(express.json());
+  app.use(
+    createOneOffOperationRouter(
+      new OneOffOperationController(
+        new OneOffOperationUseCases(
+          new PrismaOneOffOperationRepository(prisma),
+          categories
+        ),
+        new OperationCategoryUseCases(categories)
+      ),
+      authenticate
+    )
+  );
   app.use(
     createAnalyticsRouter(
       new OperationAnalyticsController(
@@ -321,6 +346,292 @@ const run = async () => {
       ["2026-10-26", "0.00"],
     ]
   );
+
+  const categoryUrl = "/operation-categories";
+  const api = supertest(app);
+  const postCategory = (body: Record<string, unknown>, token = "owner") =>
+    api.post(categoryUrl).set("Authorization", `Bearer ${token}`).send(body);
+  const putCategory = (id: number, body: Record<string, unknown>) =>
+    api
+      .put(`${categoryUrl}/${id}`)
+      .set("Authorization", "Bearer owner")
+      .send(body);
+  const deleteCategory = (id: number) =>
+    api.delete(`${categoryUrl}/${id}`).set("Authorization", "Bearer owner");
+  const transport = (
+    await postCategory({
+      name: "Transport",
+      icon: "solid:car",
+      emoji: "🚗",
+    }).expect(201)
+  ).body.data;
+  const fuel = (
+    await postCategory({
+      name: "Carburant",
+      parentId: transport.id,
+      icon: "solid:gas-pump",
+      emoji: "⛽",
+    }).expect(201)
+  ).body.data;
+  assert.deepStrictEqual(fuel, {
+    id: fuel.id,
+    name: "Carburant",
+    color: null,
+    icon: "solid:gas-pump",
+    parentId: transport.id,
+    emoji: "⛽",
+  });
+  assert.equal(transport.parentId, null);
+  const transit = (
+    await postCategory({
+      name: "Transports en commun",
+      parentId: transport.id,
+      icon: "solid:bus",
+    }).expect(201)
+  ).body.data;
+  await postCategory({ name: "Carburant", parentId: food.id }).expect(201);
+  await postCategory({ name: "Carburant" }).expect(201);
+  await postCategory({ name: "Carburant", parentId: transport.id }).expect(409);
+  await postCategory({ name: "Transport" }).expect(409);
+  await postCategory({ name: "Transport" }, "other").expect(201);
+  await postCategory({ name: "Intrusion", parentId: otherCategory.id }).expect(
+    404
+  );
+  await putCategory(fuel.id, {
+    name: "Carburant",
+    parentId: otherCategory.id,
+  }).expect(404);
+  await postCategory({ name: "Trop profond", parentId: fuel.id }).expect(422);
+  await putCategory(transport.id, {
+    name: "Transport",
+    parentId: fuel.id,
+  }).expect(422);
+  await putCategory(transport.id, {
+    name: "Transport",
+    parentId: food.id,
+  }).expect(422);
+  await putCategory(transport.id, {
+    name: "Transport",
+    parentId: transport.id,
+  }).expect(422);
+  const protectedParent = await deleteCategory(transport.id).expect(409);
+  assert.equal(protectedParent.body.error.details.code, "CATEGORY_IN_USE");
+
+  for (const emoji of ["", " ", "test", "🚗🚲", "🚗\n", "🇫", "👩‍", 123]) {
+    const rejected = await putCategory(fuel.id, {
+      name: "Carburant",
+      emoji,
+    }).expect(422);
+    assert.equal(rejected.body.error.details.code, "INVALID_CATEGORY_EMOJI");
+  }
+  for (const emoji of ["👩🏽‍⚕️", "🇫🇷"]) {
+    const saved = await putCategory(fuel.id, {
+      name: "Carburant",
+      emoji,
+    }).expect(200);
+    assert.equal(saved.body.data.emoji, emoji);
+    assert.equal(saved.body.data.icon, "solid:gas-pump");
+    assert.equal(saved.body.data.parentId, transport.id);
+  }
+  const legacyUpdate = await putCategory(fuel.id, {
+    name: "Carburant",
+    color: "#123456",
+  }).expect(200);
+  assert.equal(legacyUpdate.body.data.emoji, "🇫🇷");
+  assert.equal(legacyUpdate.body.data.icon, "solid:gas-pump");
+  assert.equal(legacyUpdate.body.data.parentId, transport.id);
+  const list = await get(`${categoryUrl}?limit=30`).expect(200);
+  assert.deepStrictEqual(
+    list.body.data.find((category: { id: number }) => category.id === fuel.id),
+    legacyUpdate.body.data
+  );
+
+  const parallel = await Promise.all([
+    postCategory({ name: "Entretien", parentId: transport.id }),
+    postCategory({ name: "Entretien", parentId: transport.id }),
+  ]);
+  assert.deepStrictEqual(
+    parallel.map(({ status }) => status).sort(),
+    [201, 409]
+  );
+  const maintenance = parallel.find(({ status }) => status === 201)!.body.data;
+  const renamed = await putCategory(maintenance.id, {
+    name: "Entretien auto",
+  }).expect(200);
+  assert.equal(renamed.body.data.name, "Entretien auto");
+  assert.equal(renamed.body.data.parentId, transport.id);
+  const promoted = await putCategory(maintenance.id, {
+    name: "Entretien auto",
+    parentId: null,
+  }).expect(200);
+  assert.equal(promoted.body.data.parentId, null);
+  await deleteCategory(maintenance.id).expect(204);
+
+  const firstRoot = (await postCategory({ name: "Racine A" }).expect(201)).body
+    .data;
+  const secondRoot = (await postCategory({ name: "Racine B" }).expect(201)).body
+    .data;
+  const moves = await Promise.all([
+    putCategory(firstRoot.id, {
+      name: firstRoot.name,
+      parentId: secondRoot.id,
+    }),
+    putCategory(secondRoot.id, {
+      name: secondRoot.name,
+      parentId: firstRoot.id,
+    }),
+  ]);
+  assert.deepStrictEqual(moves.map(({ status }) => status).sort(), [200, 422]);
+
+  // Both civil date bounds are included. Other accounts, kinds, currencies and
+  // dates are excluded from both new views.
+  await api
+    .post("/operations")
+    .set("Authorization", "Bearer owner")
+    .send({
+      title: "Plein de carburant",
+      amount: "120.00",
+      currency: "EUR",
+      kind: "DEPENSE",
+      operationDate: "2026-10-01",
+      categoryId: fuel.id,
+    })
+    .expect(201);
+  await prisma.oneOffOperationRecord.createMany({
+    data: [
+      ["2026-10-31", "50.00", "DEPENSE", transit.id, "EUR"],
+      ["2026-10-20", "30.00", "DEPENSE", transport.id, "EUR"],
+      ["2026-09-30", "1.00", "DEPENSE", fuel.id, "EUR"],
+      ["2026-11-01", "1.00", "DEPENSE", transport.id, "EUR"],
+      ["2026-10-03", "1.00", "ENTREE", transit.id, "EUR"],
+      ["2026-10-03", "1.00", "DEPENSE", transit.id, "USD"],
+    ].map(([date, amount, type, categoryId, currency]) => ({
+      title: "Transport test",
+      amount: String(amount),
+      type: type as TypeOperationEnum,
+      categoryId: Number(categoryId),
+      currency: String(currency),
+      userId: owner.id,
+      operationDate: new Date(`${date}T00:00:00Z`),
+    })),
+  });
+  await deleteCategory(fuel.id).expect(409);
+  const transportQuery = `${base}&from=2026-10-01&to=2026-10-31&groupBy=category&kind=DEPENSE`;
+  const overview = (
+    await get(`${transportQuery}&categoryLevel=parent`).expect(200)
+  ).body.data;
+  assert.equal(overview.categoryLevel, "parent");
+  const total = overview.buckets.find(
+    (bucket: { key: string }) => bucket.key === String(transport.id)
+  );
+  assert.deepStrictEqual(total, {
+    key: String(transport.id),
+    label: "Transport",
+    color: null,
+    icon: "solid:car",
+    emoji: "🚗",
+    expense: "200.00",
+    income: "0.00",
+    net: "-200.00",
+    count: 3,
+  });
+  const detailQuery = `${transportQuery}&categoryLevel=subcategory&parentCategoryId=${transport.id}`;
+  const detail = (await get(detailQuery).expect(200)).body.data;
+  assert.equal(detail.parentCategoryId, transport.id);
+  assert.equal(detail.categoryLevel, "subcategory");
+  assert.deepStrictEqual(detail.buckets, [
+    {
+      key: String(fuel.id),
+      label: "Carburant",
+      color: "#123456",
+      icon: "solid:gas-pump",
+      emoji: "🇫🇷",
+      expense: "120.00",
+      income: "0.00",
+      net: "-120.00",
+      count: 1,
+    },
+    {
+      key: String(transit.id),
+      label: "Transports en commun",
+      color: null,
+      icon: "solid:bus",
+      emoji: null,
+      expense: "50.00",
+      income: "0.00",
+      net: "-50.00",
+      count: 1,
+    },
+    {
+      key: "direct",
+      label: "Sans sous-catégorie",
+      color: null,
+      icon: null,
+      emoji: null,
+      expense: "30.00",
+      income: "0.00",
+      net: "-30.00",
+      count: 1,
+    },
+  ]);
+  const legacy = (await get(transportQuery).expect(200)).body.data;
+  assert.ok(!("categoryLevel" in legacy));
+  assert.deepStrictEqual(
+    legacy.buckets.find(
+      (bucket: { key: string }) => bucket.key === String(fuel.id)
+    ),
+    {
+      key: String(fuel.id),
+      label: "Carburant",
+      color: "#123456",
+      expense: "120.00",
+      income: "0.00",
+      net: "-120.00",
+      count: 1,
+    }
+  );
+  await get(detailQuery, "other").expect(404);
+  await get(
+    `${transportQuery}&categoryLevel=subcategory&parentCategoryId=${fuel.id}`
+  ).expect(404);
+  await get(
+    `${transportQuery}&categoryLevel=subcategory&parentCategoryId=2147483647`
+  ).expect(404);
+  for (const params of [
+    `parentCategoryId=${transport.id}`,
+    `categoryLevel=parent&parentCategoryId=${transport.id}`,
+    "categoryLevel=subcategory",
+    "categoryLevel=subcategory&parentCategoryId=2147483648",
+    "categoryLevel=subcategory&parentCategoryId=0",
+    "categoryLevel=grandchild",
+    "categoryLevel=parent&splitBy=kind",
+  ]) {
+    await get(`${transportQuery}&${params}`).expect(422);
+  }
+  await get(
+    `${transportQuery.replace(
+      "groupBy=category",
+      "groupBy=day"
+    )}&categoryLevel=parent`
+  ).expect(422);
+  const tooWide = detailQuery.replace("2026-10-31", "2036-10-31");
+  assert.equal(
+    (await get(tooWide).expect(422)).body.error.details.code,
+    "ANALYTICS_RANGE_TOO_LARGE"
+  );
+
+  const cleared = await putCategory(fuel.id, {
+    name: "Carburant",
+    emoji: null,
+    icon: null,
+  }).expect(200);
+  assert.equal(cleared.body.data.emoji, null);
+  assert.equal(cleared.body.data.icon, null);
+  assert.equal(cleared.body.data.parentId, transport.id);
+  const clearedDetail = (await get(detailQuery).expect(200)).body.data;
+  assert.equal(clearedDetail.buckets[0].expense, "120.00");
+  assert.equal(clearedDetail.buckets[0].emoji, null);
+  assert.equal(clearedDetail.buckets[0].icon, null);
 
   // Le plan d'exécution de la requête réelle s'appuie sur un index du propriétaire.
   // Prisma nomme les colonnes d'EXPLAIN par position : f2 = table,

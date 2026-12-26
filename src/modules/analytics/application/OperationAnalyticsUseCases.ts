@@ -30,7 +30,9 @@ export class OperationAnalyticsUseCases {
     const rows = await this.analytics.aggregate(ownerId, query);
     const ids = new Set<number>();
     for (const row of rows) {
-      if (query.groupBy === "category") ids.add(Number(row.bucket));
+      if (query.groupBy === "category" && row.bucket !== "direct") {
+        ids.add(Number(row.bucket));
+      }
       if (query.splitBy === "category" && row.series !== null) {
         ids.add(Number(row.series));
       }

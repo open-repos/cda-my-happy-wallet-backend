@@ -22,7 +22,7 @@ export class UserRepo implements IUserRepository {
   }
 
   public async create(userProps: createUserProps) {
-    return this.entities.$transaction(async (transaction: any) => {
+    return this.entities.$transaction(async (transaction: Prisma.TransactionClient) => {
       const templates = await transaction.operationCategoryTemplate.findMany({
         where: { active: true },
         orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
@@ -32,37 +32,59 @@ export class UserRepo implements IUserRepository {
         throw new Error("Operation category templates are not initialized");
       }
 
-      return transaction.utilisateur.create({
+      const categoryData = (template: (typeof templates)[number]) => ({
+        name: template.name,
+        color: template.color,
+        icon: template.icon,
+        fixedKind: template.fixedKind,
+      });
+      const roots = templates.filter((template) => template.parentId == null);
+      const children = templates.filter((template) => template.parentId != null);
+      const user = await transaction.utilisateur.create({
         data: {
           email: userProps.email,
           password: userProps.password,
           firstname: userProps.firstname,
           lastname: userProps.lastname,
           operationCategories: {
-            create: templates.map(
-              (template: {
-                id: number;
-                name: string;
-                color: string | null;
-                icon?: string | null;
-                fixedKind?: "CHARGE" | "REVENU" | null;
-              }) => ({
-                name: template.name,
-                color: template.color,
-                icon: template.icon ?? null,
-                fixedKind: template.fixedKind ?? null,
-                template: { connect: { id: template.id } },
-              })
-            ),
+            create: roots.map((template) => ({
+              ...categoryData(template),
+              template: { connect: { id: template.id } },
+            })),
           },
         },
       });
+
+      if (children.length > 0) {
+        const categories = await transaction.operationCategory.findMany({
+          where: { userId: user.id },
+          select: { id: true, templateId: true },
+        });
+        const rootIds = new Map(
+          categories.map(({ templateId, id }) => [templateId, id])
+        );
+        await transaction.operationCategory.createMany({
+          data: children.map((template) => {
+            const parentId = rootIds.get(template.parentId);
+            if (parentId === undefined) {
+              throw new Error("Missing root operation category template");
+            }
+            return {
+              ...categoryData(template),
+              userId: user.id,
+              templateId: template.id,
+              parentId,
+            };
+          }),
+        });
+      }
+      return user;
     });
   }
 
   public async delete(email: string, userId: number) {
     // MySQL checks RESTRICT immediately, even during user cascades. Remove
-    // reconciliation metadata in dependency order within the account transaction.
+    // category references and descendants in dependency order before the account.
     return this.entities.$transaction(async (tx: Prisma.TransactionClient) => {
       const user = await tx.utilisateur.findFirst({ where: { id: userId, email }, select: { id: true } });
       if (!user) return { count: 0 };
@@ -71,6 +93,10 @@ export class UserRepo implements IUserRepository {
       await tx.reconciliationOccurrence.deleteMany({ where: { userId } });
       await tx.budgetEnvelope.deleteMany({ where: { userId } });
       await tx.operationFixe.deleteMany({ where: { userId } });
+      await tx.oneOffOperationRecord.deleteMany({ where: { userId } });
+      await tx.operationCategory.deleteMany({
+        where: { userId, parentId: { not: null } },
+      });
       return tx.utilisateur.deleteMany({ where: { id: userId, email } });
     });
   }

@@ -123,6 +123,7 @@ const rejectsAsValidation = async (
 
 async function cleanDatabase() {
   await prisma.oneOffOperationRecord.deleteMany();
+  await prisma.operationCategory.deleteMany({ where: { parentId: { not: null } } });
   await prisma.operationCategory.deleteMany();
   await prisma.utilisateur.deleteMany();
 }
@@ -138,8 +139,11 @@ async function createOwner(email: string) {
 }
 
 async function seedOwner(ownerId: number) {
-  const names = { courses: "Courses", loisirs: "Loisirs", zoo: "Zoo" };
-  const categories: Record<string, number> = {};
+  const names = { courses: "Courses", zoo: "Zoo" };
+  const existingLeisure = await prisma.operationCategory.findFirstOrThrow({
+    where: { userId: ownerId, name: "Loisirs", parentId: null },
+  });
+  const categories: Record<string, number> = { loisirs: existingLeisure.id };
   for (const [key, name] of Object.entries(names)) {
     categories[key] = (
       await prisma.operationCategory.create({ data: { name, userId: ownerId } })

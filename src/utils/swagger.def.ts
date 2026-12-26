@@ -144,7 +144,12 @@ const swagger = {
       OperationCategory: {
         ...fixedChargeDtoSchema.properties.category,
         nullable: false,
-        required: ["id", "name", "color", "icon"],
+        required: ["id", "name", "color", "icon", "parentId", "emoji"],
+        properties: {
+          ...fixedChargeDtoSchema.properties.category.properties,
+          parentId: { type: "integer", nullable: true, minimum: 1 },
+          emoji: { type: "string", nullable: true, example: "👩🏽‍⚕️" },
+        },
         additionalProperties: false,
         description: "Personal category. fixedKind is CHARGE/REVENU for specialized defaults; omitted or null means compatible with both fixed kinds.",
       },
@@ -159,6 +164,19 @@ const swagger = {
             nullable: true,
             pattern: "^#[0-9A-Fa-f]{6}$",
           },
+          parentId: {
+            type: "integer",
+            nullable: true,
+            minimum: 1,
+            maximum: 2147483647,
+            description: "ID of a root category owned by the caller. Omit on PUT to keep the current parent. Send null to move the category to the root.",
+          },
+          emoji: {
+            type: "string",
+            nullable: true,
+            example: "👩🏽‍⚕️",
+            description: "A single Unicode emoji. Omit on PUT to keep the current emoji. Send null to remove it. Invalid values return 422 INVALID_CATEGORY_EMOJI.",
+          },
           icon: {
             type: "string",
             nullable: true,
@@ -166,7 +184,7 @@ const swagger = {
             pattern: "^(solid|regular):[a-z0-9-]+$",
             example: "solid:utensils",
             description:
-              "Font Awesome 6 Free icon allowed on Web and mobile (see docs/operation-category-icons.md). Omitted on PUT: unchanged; null: color dot. Any other value: 422 INVALID_CATEGORY_ICON.",
+              "Font Awesome 6 Free icon allowed on Web and mobile. Omit on PUT to keep the current icon. Send null to remove it. Display the emoji first when present. Invalid values return 422 INVALID_CATEGORY_ICON.",
           },
         },
       },

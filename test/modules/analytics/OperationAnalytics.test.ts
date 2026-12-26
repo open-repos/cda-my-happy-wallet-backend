@@ -9,7 +9,11 @@ import {
   validateAnalyticsRange,
 } from "../../../src/modules/analytics/domain";
 
-const query = (overrides: Partial<AnalyticsQuery> = {}): AnalyticsQuery => ({
+const query = (
+  overrides: Partial<
+    Omit<AnalyticsQuery, "categoryLevel" | "parentCategoryId">
+  > = {}
+): AnalyticsQuery => ({
   from: "2026-10-01",
   to: "2026-10-31",
   currency: "EUR",

@@ -54,7 +54,13 @@ class ApiCategoryRepository implements OperationCategoryRepository {
     if (this.rows.some((row) => row.ownerId === input.ownerId && row.name === input.name)) {
       throw new OperationApplicationError("CATEGORY_NAME_CONFLICT");
     }
-    const row = { ...input, icon: input.icon ?? null, id: this.nextId++ };
+    const row = {
+      ...input,
+      icon: input.icon ?? null,
+      emoji: input.emoji ?? null,
+      parentId: input.parentId ?? null,
+      id: this.nextId++,
+    };
     this.rows = [...this.rows, row];
     return row;
   }
@@ -68,6 +74,8 @@ class ApiCategoryRepository implements OperationCategoryRepository {
     const row = {
       ...input,
       icon: input.icon === undefined ? existing.icon : input.icon,
+      emoji: input.emoji === undefined ? existing.emoji : input.emoji,
+      parentId: input.parentId === undefined ? existing.parentId : input.parentId,
       id,
     };
     this.rows = this.rows.map((item) =>
@@ -236,6 +244,8 @@ async function run() {
     name: "Courses",
     color: "#EA7C69",
     icon: null,
+    emoji: null,
+    parentId: null,
   });
   assert.strictEqual(categoryResponse.body.data.ownerId, undefined);
 
@@ -262,6 +272,8 @@ async function run() {
     name: "Restaurants",
     color: null,
     icon: "solid:utensils",
+    emoji: null,
+    parentId: null,
   });
   const keptIcon = await supertest(app)
     .put("/operation-categories/2")

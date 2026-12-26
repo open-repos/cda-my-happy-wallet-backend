@@ -67,3 +67,36 @@ rester en base sans effet. Ne la supprimer que par une nouvelle migration.
 - `OneOffOperationRepositories.test.ts` : persistance MySQL et isolation.
 - `OperationCategoryIconMigration.test.ts` : migration sur une catégorie
   existante.
+
+## Sous-catégories et emojis
+
+`GET /v1/operation-categories` conserve sa pagination et son ordre par nom et
+identifiant. Chaque catégorie contient `parentId` et `emoji`, tous deux
+nullables.
+
+| Champ      | Création (`POST`) si absent | Modification (`PUT /:id`) si absent | Valeur explicite                                                           |
+| ---------- | --------------------------- | ----------------------------------- | -------------------------------------------------------------------------- |
+| `parentId` | Catégorie principale        | Parent conservé                     | Identifiant d'une principale du compte, ou `null` pour revenir à la racine |
+| `emoji`    | Aucun emoji                 | Emoji conservé                      | Un emoji Unicode complet, ou `null` pour le retirer                        |
+| `icon`     | Aucune icône                | Icône conservée                     | Identifiant Font Awesome autorisé, ou `null` pour le retirer               |
+
+Afficher en priorité l'emoji, puis l'icône et enfin la pastille de couleur.
+Pour retirer les deux visuels, envoyer `{"emoji": null, "icon": null}` avec
+le nom et les autres données de la catégorie. Les séquences composées comme
+`👩🏽‍⚕️` et les drapeaux comme `🇫🇷` sont acceptés. Une chaîne vide, du texte,
+des espaces ou plusieurs emojis renvoient `422` avec
+`error.details.code = INVALID_CATEGORY_EMOJI`.
+
+Les noms sont uniques par compte et par emplacement, selon la collation
+existante. Un parent inconnu ou inaccessible renvoie `404`. Les cycles, un
+parent qui est lui-même enfant et le déplacement d'une principale ayant
+des enfants sous une autre principale renvoient `422 INVALID_CATEGORY_PARENT`.
+Une catégorie utilisée ou ayant des enfants renvoie `409 CATEGORY_IN_USE` lors
+d'une demande de suppression.
+
+La migration installe les six principales et leurs 21 sous-catégories depuis
+`OperationCategoryTemplate`. Elle réutilise les catégories au même emplacement
+avec leurs identifiants, réglages et opérations. Les nouvelles inscriptions
+reçoivent le catalogue dans la transaction de création du compte. Une
+reconnexion ne recrée aucune catégorie supprimée. Les opérations continuent
+à référencer exactement une catégorie par son identifiant.

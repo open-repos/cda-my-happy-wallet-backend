@@ -18,6 +18,7 @@ const migrationNames = [
   "20261011170000_add_budget_period_corrected_at",
   "20261017120000_add_operation_category_icon",
   "20261024090000_fixed_operation_categories",
+  "20261226090000_operation_subcategories",
 ];
 
 if (
@@ -155,7 +156,7 @@ const verify = async () => {
     where: { userId: user.id },
   });
 
-  assert.strictEqual(await prisma.operationCategoryTemplate.count(), 24);
+  assert.strictEqual(await prisma.operationCategoryTemplate.count(), 48);
   assert.strictEqual(legacyOperations.length, 2);
   assert.strictEqual(copiedOperations.length, 1);
   assert.strictEqual(copiedOperations[0].title, "Legacy ponctuelle");
@@ -172,6 +173,7 @@ const verify = async () => {
   );
 
   await prisma.oneOffOperationRecord.deleteMany({ where: { userId: user.id } });
+  await prisma.operationCategory.deleteMany({ where: { userId: user.id, parentId: { not: null } } });
   await prisma.operationCategory.deleteMany({ where: { userId: user.id } });
   await cleanLegacyFixture();
 };

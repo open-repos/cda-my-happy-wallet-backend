@@ -16,6 +16,8 @@ const categoryBodySchema = Joi.object({
     .optional(),
   // Validée par le cas d'usage pour répondre avec `INVALID_CATEGORY_ICON`.
   icon: Joi.any().optional(),
+  parentId: Joi.any().optional(),
+  emoji: Joi.any().optional(),
 }).unknown(false);
 
 const operationBodySchema = Joi.object({
