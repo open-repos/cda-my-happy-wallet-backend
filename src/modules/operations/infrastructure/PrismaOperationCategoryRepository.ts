@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import { lockReconciliationOwner } from "../../reconciliation/infrastructure/reconciliationLocks";
 import {
   OperationApplicationError,
   OperationCategory,
@@ -83,16 +84,22 @@ export class PrismaOperationCategoryRepository
     category: SaveOperationCategory
   ): Promise<OperationCategory> {
     try {
-      return this.toCategory(
-        await this.prisma.operationCategory.create({
-          data: {
-            userId: category.ownerId,
-            name: category.name,
-            color: category.color,
-            icon: category.icon ?? null,
-          },
-        })
-      );
+      return await this.prisma.$transaction(async (tx) => {
+        await lockReconciliationOwner(tx, category.ownerId);
+        await this.assertParent(tx, category.ownerId, category.parentId);
+        return this.toCategory(
+          await tx.operationCategory.create({
+            data: {
+              userId: category.ownerId,
+              name: category.name,
+              color: category.color,
+              icon: category.icon,
+              parentId: category.parentId,
+              emoji: category.emoji,
+            },
+          })
+        );
+      });
     } catch (error) {
       this.rethrowConflict(error);
     }
@@ -103,16 +110,34 @@ export class PrismaOperationCategoryRepository
     category: SaveOperationCategory
   ): Promise<OperationCategory | null> {
     try {
-      const result = await this.prisma.operationCategory.updateMany({
-        where: { id, userId: category.ownerId },
-        // `icon` absent : Prisma ignore un champ `undefined`.
-        data: {
-          name: category.name,
-          color: category.color,
-          icon: category.icon,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        await lockReconciliationOwner(tx, category.ownerId);
+        const where = { id, userId: category.ownerId };
+        const current = await tx.operationCategory.findUnique({
+          where: { id_userId: where },
+          select: { parentId: true },
+        });
+        if (current === null) return null;
+        if (
+          category.parentId !== undefined &&
+          category.parentId !== current.parentId
+        ) {
+          await this.assertParent(tx, category.ownerId, category.parentId, id);
+        }
+
+        return this.toCategory(
+          await tx.operationCategory.update({
+            where: { id_userId: where },
+            data: {
+              name: category.name,
+              color: category.color,
+              icon: category.icon,
+              parentId: category.parentId,
+              emoji: category.emoji,
+            },
+          })
+        );
       });
-      return result.count === 0 ? null : this.findById(id, category.ownerId);
     } catch (error) {
       this.rethrowConflict(error);
     }
@@ -120,15 +145,49 @@ export class PrismaOperationCategoryRepository
 
   public async delete(id: number, ownerId: number): Promise<boolean> {
     try {
-      const result = await this.prisma.operationCategory.deleteMany({
-        where: { id, userId: ownerId },
+      return await this.prisma.$transaction(async (tx) => {
+        await lockReconciliationOwner(tx, ownerId);
+        const result = await tx.operationCategory.deleteMany({
+          where: { id, userId: ownerId },
+        });
+        return result.count === 1;
       });
-      return result.count === 1;
     } catch (error) {
       if (this.hasPrismaCode(error, "P2003")) {
         throw new OperationApplicationError("CATEGORY_IN_USE");
       }
       throw error;
+    }
+  }
+
+  // Every category write takes the owner lock before reading the tree.
+  private async assertParent(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    parentId: number | null | undefined,
+    id?: number
+  ): Promise<void> {
+    if (parentId == null) return;
+    if (parentId === id)
+      throw new OperationApplicationError("INVALID_CATEGORY_PARENT");
+
+    const parent = await tx.operationCategory.findUnique({
+      where: { id_userId: { id: parentId, userId } },
+      select: { parentId: true },
+    });
+    if (parent === null)
+      throw new OperationApplicationError("CATEGORY_NOT_FOUND");
+    if (parent.parentId !== null) {
+      throw new OperationApplicationError("INVALID_CATEGORY_PARENT");
+    }
+    if (
+      id !== undefined &&
+      (await tx.operationCategory.findFirst({
+        where: { userId, parentId: id },
+        select: { id: true },
+      }))
+    ) {
+      throw new OperationApplicationError("INVALID_CATEGORY_PARENT");
     }
   }
 
@@ -138,6 +197,8 @@ export class PrismaOperationCategoryRepository
     name: string;
     color: string | null;
     icon: string | null;
+    parentId: number | null;
+    emoji: string | null;
     fixedKind?: "CHARGE" | "REVENU" | null;
   }): OperationCategory => ({
     id: row.id,
@@ -145,6 +206,8 @@ export class PrismaOperationCategoryRepository
     name: row.name,
     color: row.color,
     icon: row.icon,
+    parentId: row.parentId,
+    emoji: row.emoji,
     ...(row.fixedKind == null ? {} : { fixedKind: row.fixedKind }),
   });
 

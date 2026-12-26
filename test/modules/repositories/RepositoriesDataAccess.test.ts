@@ -21,6 +21,7 @@ const prisma = new PrismaClient();
 async function cleanDatabase() {
   await prisma.resteAVivre.deleteMany();
   await prisma.operationFixe.deleteMany();
+  await prisma.operationCategory.deleteMany({ where: { parentId: { not: null } } });
   await prisma.utilisateur.deleteMany();
 }
 

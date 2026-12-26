@@ -321,3 +321,33 @@ Pour retirer l'exception, supprimer son entrée du fichier JSON dès que
 Ne jamais prolonger la date sans nouvel accord du propriétaire. Revenir à
 `npm audit --include=dev --audit-level=low` est possible quand le fichier
 n'a plus d'entrée.
+
+### Retrait de l’exception
+
+GitHub a retiré l’avis GHSA-fc5q-39xc-vjpf le 18 novembre 2026.
+L’audit strict de développement retourne zéro vulnérabilité. L’exception a été retirée.
+
+## Correctifs npm de décembre 2026
+
+Le correctif [#198](https://github.com/open-repos/cda-my-happy-wallet-backend/issues/198)
+met à jour les dépendances signalées par les audits de production et de
+développement.
+
+| Paquet        | Avant  | Après   |
+| ------------- | ------ | ------- |
+| `cross-spawn` | 7.0.6  | 7.1.2   |
+| `effect`      | 3.21.0 | 3.22.1  |
+| `minimatch`   | 11.0.3 | 11.0.27 |
+| `semver`      | 7.8.5  | 7.8.6   |
+
+Le CLI Prisma et le client restent en 6.19.3. Ce CLI fixe `effect` à 3.21.0 via
+`@prisma/config`. La surcharge `effect` vise donc uniquement
+`@prisma/config@6.19.3`. La mise à jour conserve aussi les surcharges
+`minimatch` limitées aux chaînes ESLint existantes. Le verrouillage inclut
+les dépendances résolues par cette version de `minimatch`.
+
+`npm audit --omit=dev --audit-level=low` et
+`npm audit --include=dev --audit-level=low` doivent retourner zéro
+vulnérabilité. Le script `npm run audit:dev` applique les règles existantes
+avec une liste d'exceptions vide. La validation Prisma couvre le chargement du
+schéma, la génération du client et le déploiement sur MySQL 8 jetable.

@@ -40,14 +40,19 @@ const MAX_WEEKS = 156;
 const MAX_MONTHS = 120;
 const MAX_YEARS = 30;
 
-export interface AnalyticsQuery {
+export type AnalyticsCategoryGrouping =
+  | { categoryLevel?: undefined; parentCategoryId?: undefined }
+  | { categoryLevel: "parent"; parentCategoryId?: undefined }
+  | { categoryLevel: "subcategory"; parentCategoryId: number };
+
+export type AnalyticsQuery = AnalyticsCategoryGrouping & {
   from: string;
   to: string;
   currency: string;
   groupBy: AnalyticsGroupBy;
   splitBy: AnalyticsSplitBy | null;
   kind: OperationKind | null;
-}
+};
 
 /** Ligne agrégée par la persistance : un total par seau, série et sens. */
 export interface AnalyticsRow {
@@ -62,6 +67,8 @@ export interface AnalyticsCategory {
   id: number;
   name: string;
   color: string | null;
+  icon?: string | null;
+  emoji?: string | null;
 }
 
 export interface AnalyticsTotals {
@@ -75,10 +82,12 @@ export interface AnalyticsTotals {
 }
 
 export interface AnalyticsBucket extends AnalyticsTotals {
+  icon?: string | null;
+  emoji?: string | null;
   series?: AnalyticsTotals[];
 }
 
-export interface OperationAnalytics {
+export type OperationAnalytics = AnalyticsCategoryGrouping & {
   currency: string;
   from: string;
   to: string;
@@ -86,11 +95,12 @@ export interface OperationAnalytics {
   splitBy: AnalyticsSplitBy | null;
   kind: OperationKind | null;
   buckets: AnalyticsBucket[];
-}
+};
 
 export type OperationAnalyticsErrorCode =
   | "ANALYTICS_RANGE_TOO_LARGE"
-  | "ANALYTICS_QUERY_INVALID";
+  | "ANALYTICS_QUERY_INVALID"
+  | "ANALYTICS_PARENT_NOT_FOUND";
 
 export class OperationAnalyticsError extends Error {
   public constructor(public readonly code: OperationAnalyticsErrorCode) {
@@ -242,6 +252,7 @@ const describe = (
   categories: Map<string, AnalyticsCategory>
 ): { label: string | null; color: string | null } => {
   if (dimension !== "category") return { label: null, color: null };
+  if (key === "direct") return { label: "Sans sous-catégorie", color: null };
   const category = categories.get(key);
   return { label: category?.name ?? null, color: category?.color ?? null };
 };
@@ -291,10 +302,12 @@ export const assembleAnalytics = (
   if (isTemporal(query.groupBy)) keys = temporalKeys(query);
   else if (query.groupBy === "kind") keys = kindsOf(query);
   else {
+    const categoryOrder = (key: string) =>
+      key === "direct" ? Infinity : Number(key);
     keys = [...buckets.keys()].sort(
       (left, right) =>
         volume(buckets.get(right)!) - volume(buckets.get(left)!) ||
-        Number(left) - Number(right)
+        categoryOrder(left) - categoryOrder(right)
     );
   }
 
@@ -316,6 +329,14 @@ export const assembleAnalytics = (
     groupBy: query.groupBy,
     splitBy: query.splitBy,
     kind: query.kind,
+    ...(query.categoryLevel === "subcategory"
+      ? {
+          categoryLevel: query.categoryLevel,
+          parentCategoryId: query.parentCategoryId,
+        }
+      : query.categoryLevel === "parent"
+      ? { categoryLevel: query.categoryLevel }
+      : {}),
     buckets: keys.map((key) => {
       const { label, color } = describe(query.groupBy, key, byCategory);
       const bucket: AnalyticsBucket = totalsOf(
@@ -324,6 +345,11 @@ export const assembleAnalytics = (
         color,
         buckets.get(key) ?? emptyAccumulator()
       );
+      if (query.categoryLevel !== undefined) {
+        const category = byCategory.get(key);
+        bucket.icon = category?.icon ?? null;
+        bucket.emoji = category?.emoji ?? null;
+      }
       if (query.splitBy !== null) {
         const splitBy = query.splitBy;
         bucket.series = seriesKeys.map((serieKey) => {

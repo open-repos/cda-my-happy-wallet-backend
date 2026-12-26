@@ -54,6 +54,7 @@ const rejectsAsValidation = async (
 
 async function cleanDatabase() {
   await prisma.oneOffOperationRecord.deleteMany();
+  await prisma.operationCategory.deleteMany({ where: { parentId: { not: null } } });
   await prisma.operationCategory.deleteMany();
   await prisma.utilisateur.deleteMany();
 }

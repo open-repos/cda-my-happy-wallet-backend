@@ -5,7 +5,9 @@ export type OperationApplicationErrorCode =
   | "CATEGORY_IN_USE"
   | "INVALID_CATEGORY_NAME"
   | "INVALID_CATEGORY_COLOR"
-  | "INVALID_CATEGORY_ICON";
+  | "INVALID_CATEGORY_ICON"
+  | "INVALID_CATEGORY_EMOJI"
+  | "INVALID_CATEGORY_PARENT";
 
 export class OperationApplicationError extends Error {
   public constructor(public readonly code: OperationApplicationErrorCode) {

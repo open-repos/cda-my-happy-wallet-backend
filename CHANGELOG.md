@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.16.0 (2026-12-26)
+
+### Added
+
+- Added a starter catalogue, two-level operation categories, custom emoji and category-level analytics (#196).
+
+### Security
+
+- Updated the backend dependencies flagged by the production and development npm audits (#198).
+
 ## 1.15.0 (2026-11-18)
 
 ### Added

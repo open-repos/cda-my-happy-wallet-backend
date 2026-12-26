@@ -46,7 +46,13 @@ class FakeCategoryRepository implements OperationCategoryRepository {
   public async create(
     category: SaveOperationCategory
   ): Promise<OperationCategory> {
-    const saved = { ...category, icon: category.icon ?? null, id: this.nextId++ };
+    const saved = {
+      ...category,
+      icon: category.icon ?? null,
+      emoji: category.emoji ?? null,
+      parentId: category.parentId ?? null,
+      id: this.nextId++,
+    };
     this.categories = [...this.categories, saved];
     return saved;
   }
@@ -60,6 +66,8 @@ class FakeCategoryRepository implements OperationCategoryRepository {
     const saved = {
       ...category,
       icon: category.icon === undefined ? existing.icon : category.icon,
+      emoji: category.emoji === undefined ? existing.emoji : category.emoji,
+      parentId: category.parentId === undefined ? existing.parentId : category.parentId,
       id,
     };
     this.categories = this.categories.map((item) =>
@@ -190,6 +198,8 @@ async function run() {
     name: "Courses",
     color: "#EA7C69",
     icon: null,
+    emoji: null,
+    parentId: null,
   });
 
   const iconCategory = await categories.create(7, {

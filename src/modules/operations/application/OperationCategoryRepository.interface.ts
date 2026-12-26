@@ -4,6 +4,8 @@ export type OperationCategory = Readonly<{
   name: string;
   color: string | null;
   icon: string | null;
+  parentId: number | null;
+  emoji: string | null;
   fixedKind?: "CHARGE" | "REVENU" | null;
 }>;
 
@@ -13,6 +15,8 @@ export type SaveOperationCategory = Readonly<{
   color: string | null;
   /** `undefined` à la mise à jour : icône existante conservée. */
   icon?: string | null;
+  parentId?: number | null;
+  emoji?: string | null;
 }>;
 
 export interface OperationCategoryRepository {

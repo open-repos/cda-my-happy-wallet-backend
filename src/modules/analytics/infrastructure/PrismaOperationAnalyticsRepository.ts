@@ -6,6 +6,7 @@ import {
   AnalyticsQuery,
   AnalyticsRow,
   AnalyticsSplitBy,
+  OperationAnalyticsError,
   OperationKind,
 } from "../domain";
 
@@ -40,7 +41,21 @@ export const analyticsSql = (
   ownerId: number,
   query: AnalyticsQuery
 ): Prisma.Sql => {
-  const bucket = DIMENSION_SQL[query.groupBy];
+  const level = query.categoryLevel;
+  const categoryJoin =
+    level === undefined
+      ? Prisma.empty
+      : Prisma.sql`JOIN OperationCategory c ON c.id = o.categoryId AND c.userId = o.userId`;
+  const detailFilter =
+    level === "subcategory"
+      ? Prisma.sql`AND (c.id = ${query.parentCategoryId} OR c.parentId = ${query.parentCategoryId})`
+      : Prisma.empty;
+  const bucket =
+    level === "parent"
+      ? Prisma.sql`CAST(COALESCE(c.parentId, c.id) AS CHAR)`
+      : level === "subcategory"
+      ? Prisma.sql`CASE WHEN c.parentId IS NULL THEN 'direct' ELSE CAST(c.id AS CHAR) END`
+      : DIMENSION_SQL[query.groupBy];
   const series =
     query.splitBy === null ? Prisma.sql`NULL` : DIMENSION_SQL[query.splitBy];
   const kindFilter =
@@ -50,11 +65,13 @@ export const analyticsSql = (
       SELECT ${bucket} AS bucket, ${series} AS series, o.type AS kind,
              SUM(o.amount) AS total, COUNT(*) AS operations
       FROM OneOffOperationRecord o
+      ${categoryJoin}
       WHERE o.userId = ${ownerId}
         AND o.currency = ${query.currency}
         AND o.operationDate >= STR_TO_DATE(${query.from}, '%Y-%m-%d')
         AND o.operationDate <= STR_TO_DATE(${query.to}, '%Y-%m-%d')
         ${kindFilter}
+        ${detailFilter}
       GROUP BY bucket, series, kind
     `;
 };
@@ -68,15 +85,35 @@ export class PrismaOperationAnalyticsRepository
     ownerId: number,
     query: AnalyticsQuery
   ): Promise<AnalyticsRow[]> {
-    const rows = await this.prisma.$queryRaw<
-      {
-        bucket: string;
-        series: string | null;
-        kind: OperationKind;
-        total: DecimalValue;
-        operations: bigint | number;
-      }[]
-    >(analyticsSql(ownerId, query));
+    const aggregateOperations = (db: Prisma.TransactionClient) =>
+      db.$queryRaw<
+        {
+          bucket: string;
+          series: string | null;
+          kind: OperationKind;
+          total: DecimalValue;
+          operations: bigint | number;
+        }[]
+      >(analyticsSql(ownerId, query));
+    const rows =
+      query.categoryLevel === "subcategory"
+        ? await this.prisma.$transaction(
+            async (tx) => {
+              const parent = await tx.operationCategory.findFirst({
+                where: {
+                  userId: ownerId,
+                  id: query.parentCategoryId,
+                  parentId: null,
+                },
+                select: { id: true },
+              });
+              if (parent === null)
+                throw new OperationAnalyticsError("ANALYTICS_PARENT_NOT_FOUND");
+              return aggregateOperations(tx);
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+          )
+        : await aggregateOperations(this.prisma);
     const ordinary = rows.map((row) => ({
       bucket: row.bucket,
       series: row.series,
@@ -84,7 +121,8 @@ export class PrismaOperationAnalyticsRepository
       cents: centsOf(row.total),
       count: Number(row.operations),
     }));
-    if (query.kind === "DEPENSE") return ordinary;
+    if (query.kind === "DEPENSE" || query.categoryLevel !== undefined)
+      return ordinary;
     // Same indexed date range; no transfer is ever treated as income/spending here.
     const dimensions = {
       ...DIMENSION_SQL,
@@ -129,7 +167,7 @@ export class PrismaOperationAnalyticsRepository
   ): Promise<AnalyticsCategory[]> {
     const rows = await this.prisma.operationCategory.findMany({
       where: { userId: ownerId, id: { in: [...ids] } },
-      select: { id: true, name: true, color: true },
+      select: { id: true, name: true, color: true, icon: true, emoji: true },
     });
     return [
       ...rows,

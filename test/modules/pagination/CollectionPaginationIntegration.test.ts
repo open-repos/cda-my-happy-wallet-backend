@@ -41,6 +41,7 @@ const createUser = async (email: string) =>
 
 async function cleanDatabase() {
   await prisma.oneOffOperationRecord.deleteMany();
+  await prisma.operationCategory.deleteMany({ where: { parentId: { not: null } } });
   await prisma.operationCategory.deleteMany();
   await prisma.resteAVivre.deleteMany();
   await prisma.operationFixe.deleteMany();

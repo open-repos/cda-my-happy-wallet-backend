@@ -116,6 +116,8 @@ export class OneOffOperationController {
     name: category.name,
     color: category.color,
     icon: category.icon,
+    parentId: category.parentId,
+    emoji: category.emoji,
     ...(category.fixedKind == null ? {} : { fixedKind: category.fixedKind }),
   });
 

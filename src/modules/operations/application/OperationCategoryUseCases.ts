@@ -5,12 +5,15 @@ import {
 } from "./OperationCategoryRepository.interface";
 import { OperationApplicationError } from "./OperationApplicationError";
 import { isCategoryIcon } from "../domain";
+import { isCategoryEmoji } from "../domain/CategoryEmoji";
 import { CursorPage, PaginationRequest } from "../../pagination";
 
 export type SaveOperationCategoryInput = Readonly<{
   name: string;
   color?: string | null;
   icon?: string | null;
+  parentId?: number | null;
+  emoji?: string | null;
 }>;
 
 export class OperationCategoryUseCases {
@@ -74,6 +77,24 @@ export class OperationCategoryUseCases {
       throw new OperationApplicationError("INVALID_CATEGORY_ICON");
     }
 
-    return { ownerId, name, color: color?.toUpperCase() ?? null, icon };
+    const { parentId, emoji } = input;
+    if (emoji != null && !isCategoryEmoji(emoji)) {
+      throw new OperationApplicationError("INVALID_CATEGORY_EMOJI");
+    }
+    if (
+      parentId != null &&
+      (!Number.isInteger(parentId) || parentId < 1 || parentId > 2147483647)
+    ) {
+      throw new OperationApplicationError("INVALID_CATEGORY_PARENT");
+    }
+
+    return {
+      ownerId,
+      name,
+      color: color?.toUpperCase() ?? null,
+      icon,
+      parentId,
+      emoji,
+    };
   }
 }
