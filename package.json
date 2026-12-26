@@ -152,16 +152,17 @@
   },
   "overrides": {
     "@prisma/config@6.19.3": {
-      "deepmerge-ts": "8.0.2"
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.1"
     },
     "eslint": {
-      "minimatch": "11.0.3"
+      "minimatch": "11.0.27"
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.3"
+      "minimatch": "11.0.27"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.3"
+      "minimatch": "11.0.27"
     }
   }
 }
