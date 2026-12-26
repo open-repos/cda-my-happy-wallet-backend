@@ -43,6 +43,7 @@ async function createUser(email: string) {
 
 async function cleanDatabase() {
   await prisma.oneOffOperationRecord.deleteMany();
+  await prisma.operationCategory.deleteMany({ where: { parentId: { not: null } } });
   await prisma.operationCategory.deleteMany();
   await prisma.utilisateur.deleteMany();
 }
@@ -59,7 +60,7 @@ async function run() {
     categoryRepository
   );
 
-  assert.strictEqual((await categories.list(firstUser.id, firstPage)).data.length, 24);
+  assert.strictEqual((await categories.list(firstUser.id, firstPage)).data.length, 48);
   const category = await categories.create(firstUser.id, {
     name: "Voyage",
     color: "#336699",
@@ -70,13 +71,12 @@ async function run() {
     expectsApplicationError("CATEGORY_NAME_CONFLICT")
   );
 
-  // Les catégories générales historiques et celle créée sans icône restent
-  // sans icône ; les 20 nouveaux défauts fixes copient leur icône et leur type.
   const listed = (await categories.list(firstUser.id, firstPage)).data;
-  const general = listed.filter((row) => row.fixedKind == null);
   const fixed = listed.filter((row) => row.fixedKind != null);
-  assert.strictEqual(general.length, 5);
-  assert.ok(general.every((row) => row.icon === null));
+  const children = listed.filter((row) => row.parentId != null);
+  assert.strictEqual(children.length, 21);
+  assert.ok(children.every((row) => row.icon?.startsWith("solid:")));
+  assert.strictEqual(listed.find((row) => row.name === "Autres")?.icon, null);
   assert.strictEqual(fixed.length, 20);
   assert.ok(fixed.every((row) => typeof row.icon === "string" && row.icon.startsWith("solid:")));
   assert.strictEqual(fixed.filter((row) => row.fixedKind === "CHARGE").length, 12);

@@ -227,37 +227,47 @@ model ObjectifFinancier {
 }
 
 model OperationCategoryTemplate {
-  id        Int                 @id @default(autoincrement())
-  code      String              @unique @db.VarChar(32)
-  name      String              @db.VarChar(50)
-  color     String?             @db.Char(7)
-  sortOrder Int                 @default(0)
-  active    Boolean             @default(true)
-  icon      String? @db.VarChar(64)
-  fixedKind TypeOperationFixeEnum?
+  id         Int                         @id @default(autoincrement())
+  code       String                      @unique @db.VarChar(32)
+  name       String                      @db.VarChar(50)
+  color      String?                     @db.Char(7)
+  sortOrder  Int                         @default(0)
+  active     Boolean                     @default(true)
+  icon       String?                     @db.VarChar(64)
+  fixedKind  TypeOperationFixeEnum?
+  parentId   Int?
+  parent     OperationCategoryTemplate?  @relation("CategoryTemplateTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   OperationCategoryTemplate[] @relation("CategoryTemplateTree")
   categories OperationCategory[]
-  createdAt DateTime            @default(now()) @db.Timestamp(0)
-  updatedAt DateTime            @updatedAt @db.DateTime(0)
+  createdAt  DateTime                    @default(now()) @db.Timestamp(0)
+  updatedAt  DateTime                    @updatedAt @db.DateTime(0)
+
+  @@index([parentId])
 }
 
 model OperationCategory {
-  id         Int                        @id @default(autoincrement())
-  name       String                     @db.VarChar(50)
-  color      String?                    @db.Char(7)
-  icon       String?                    @db.VarChar(64)
-  userId     Int
-  templateId Int?
-  user       Utilisateur                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  template   OperationCategoryTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  fixedKind TypeOperationFixeEnum?
+  id              Int                        @id @default(autoincrement())
+  name            String                     @db.VarChar(50)
+  color           String?                    @db.Char(7)
+  icon            String?                    @db.VarChar(64)
+  userId          Int
+  templateId      Int?
+  parentId        Int?
+  emoji           String?                    @db.VarChar(64)
+  parent          OperationCategory?         @relation("OperationCategoryTree", fields: [parentId, userId], references: [id, userId], onDelete: Restrict)
+  children        OperationCategory[]        @relation("OperationCategoryTree")
+  user            Utilisateur                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template        OperationCategoryTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  fixedKind       TypeOperationFixeEnum?
   fixedOperations OperationFixe[]
   budgetEnvelopes BudgetEnvelope[]
-  operations OneOffOperationRecord[]
-  createdAt  DateTime                   @default(now()) @db.Timestamp(0)
-  updatedAt  DateTime                   @updatedAt @db.DateTime(0)
+  operations      OneOffOperationRecord[]
+  createdAt       DateTime                   @default(now()) @db.Timestamp(0)
+  updatedAt       DateTime                   @updatedAt @db.DateTime(0)
 
-  @@unique([userId, name])
   @@unique([id, userId])
+  // The SQL migration enforces unique names per owner and location, including NULL roots.
+  @@index([parentId, userId])
   @@index([templateId])
   @@index([userId, name, id])
 }

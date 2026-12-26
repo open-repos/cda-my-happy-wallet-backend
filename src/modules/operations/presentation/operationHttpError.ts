@@ -29,6 +29,8 @@ export const toOperationHttpError = (error: unknown): Error => {
       case "INVALID_CATEGORY_NAME":
       case "INVALID_CATEGORY_COLOR":
       case "INVALID_CATEGORY_ICON":
+      case "INVALID_CATEGORY_EMOJI":
+      case "INVALID_CATEGORY_PARENT":
         return new ErrorException(
           ErrorCode.ValidationFailed,
           "Category data is invalid",

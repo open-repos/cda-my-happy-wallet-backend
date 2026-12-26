@@ -2,6 +2,7 @@ import { ErrorCode, ErrorException } from "../../../utils/errors";
 import {
   ANALYTICS_GROUP_BY,
   ANALYTICS_SPLIT_BY,
+  AnalyticsCategoryGrouping,
   AnalyticsGroupBy,
   AnalyticsQuery,
   AnalyticsSplitBy,
@@ -10,7 +11,16 @@ import {
   isTemporal,
 } from "../domain";
 
-const ALLOWED = ["from", "to", "currency", "groupBy", "splitBy", "kind"];
+const ALLOWED = [
+  "from",
+  "to",
+  "currency",
+  "groupBy",
+  "splitBy",
+  "kind",
+  "categoryLevel",
+  "parentCategoryId",
+];
 
 const invalid = (message: string) =>
   new ErrorException(ErrorCode.ValidationFailed, message);
@@ -38,6 +48,28 @@ const parseOne = <T extends string>(
     throw invalid(`${name} parameter is invalid`);
   }
   return value as T;
+};
+
+const parseCategoryGrouping = (
+  groupBy: AnalyticsGroupBy,
+  categoryLevel: unknown,
+  parentCategoryId: unknown
+): AnalyticsCategoryGrouping => {
+  if (categoryLevel === undefined && parentCategoryId === undefined) return {};
+  if (groupBy !== "category")
+    throw invalid("Category levels require groupBy=category");
+  if (categoryLevel === "parent" && parentCategoryId === undefined) {
+    return { categoryLevel };
+  }
+  if (
+    categoryLevel === "subcategory" &&
+    typeof parentCategoryId === "string" &&
+    /^[1-9]\d{0,9}$/.test(parentCategoryId) &&
+    Number(parentCategoryId) <= 2147483647
+  ) {
+    return { categoryLevel, parentCategoryId: Number(parentCategoryId) };
+  }
+  throw invalid("Category grouping parameters are invalid");
 };
 
 /** Paramètres de `GET /analytics/operations`; tout paramètre inconnu est refusé. */
@@ -75,6 +107,11 @@ export const parseAnalyticsRequest = (
     currency: query.currency.toUpperCase(),
     groupBy,
     splitBy,
+    ...parseCategoryGrouping(
+      groupBy,
+      query.categoryLevel,
+      query.parentCategoryId
+    ),
     kind:
       query.kind === undefined
         ? null

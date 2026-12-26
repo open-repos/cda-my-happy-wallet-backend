@@ -70,6 +70,8 @@ const analyticsResponseSchema = {
         groupBy: { type: "string" },
         splitBy: { type: "string", nullable: true },
         kind: { type: "string", nullable: true },
+        categoryLevel: { type: "string", enum: ["parent", "subcategory"] },
+        parentCategoryId: { type: "integer", minimum: 1 },
         buckets: {
           type: "array",
           maxItems: 500,
@@ -77,6 +79,8 @@ const analyticsResponseSchema = {
             ...totals,
             properties: {
               ...totals.properties,
+              icon: { type: "string", nullable: true },
+              emoji: { type: "string", nullable: true },
               series: { type: "array", items: totals },
             },
           },
@@ -113,6 +117,18 @@ export const swAnalyticsRouter = {
           { type: "string", enum: ["category", "kind"] },
           "Only with a time grouping"
         ),
+        queryParameter(
+          "categoryLevel",
+          false,
+          { type: "string", enum: ["parent", "subcategory"] },
+          "Only with groupBy=category. Omit for aggregation by the exact category ID."
+        ),
+        queryParameter(
+          "parentCategoryId",
+          false,
+          { type: "integer", minimum: 1, maximum: 2147483647 },
+          "Required with categoryLevel=subcategory. Direct assignments use the key direct."
+        ),
         queryParameter("kind", false, {
           type: "string",
           enum: ["DEPENSE", "ENTREE"],
@@ -124,6 +140,7 @@ export const swAnalyticsRouter = {
           content: { "application/json": { schema: analyticsResponseSchema } },
         },
         "401": { description: "Missing or invalid access token" },
+        "404": { description: "Parent category not found for the authenticated user" },
         "422": {
           description:
             "Invalid parameters, inverted range (code ANALYTICS_QUERY_INVALID) or range too large (code ANALYTICS_RANGE_TOO_LARGE)",

@@ -26,6 +26,7 @@ async function clean() {
   });
   for (const user of users) {
     await prisma.operationFixe.deleteMany({ where: { userId: user.id } });
+    await prisma.operationCategory.deleteMany({ where: { userId: user.id, parentId: { not: null } } });
     await prisma.utilisateur.delete({ where: { id: user.id } });
   }
 }

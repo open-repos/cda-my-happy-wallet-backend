@@ -42,6 +42,7 @@ const authorization = (token: string): { Authorization: string } => ({
 
 async function cleanDatabase() {
   await prisma.oneOffOperationRecord.deleteMany();
+  await prisma.operationCategory.deleteMany({ where: { parentId: { not: null } } });
   await prisma.operationCategory.deleteMany();
   await prisma.utilisateur.deleteMany();
 }
@@ -104,10 +105,10 @@ async function run() {
   assert.strictEqual(invalidToken.status, 401);
 
   const defaults = await supertest(app)
-    .get(`${baseUrl}/operation-categories`)
+    .get(`${baseUrl}/operation-categories?limit=50`)
     .set(ownerAuth);
   assert.strictEqual(defaults.status, 200);
-  assert.strictEqual(defaults.body.data.length, 24);
+  assert.strictEqual(defaults.body.data.length, 48);
   assert.ok(
     defaults.body.data.every(
       (category: Record<string, unknown>) =>

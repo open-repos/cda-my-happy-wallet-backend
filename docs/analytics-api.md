@@ -123,3 +123,32 @@ arrière : redéployer la version précédente; aucun autre contrat n'est modifi
   sur deux années, années bissextiles, bornes, centimes et ventilations.
 - `npm run test:analytics-api` : contrat HTTP, `401`/`422`, centimes exacts,
   exclusion des autres devises et propriétaires, index utilisé (MySQL jetable).
+
+## Répartition par niveau de catégorie
+
+Ajouter `categoryLevel=parent` à `groupBy=category` pour regrouper les
+opérations affectées aux principales et à leurs enfants sous l'identifiant
+de chaque principale. Avec `categoryLevel=subcategory&parentCategoryId=10`,
+le détail se limite à la principale 10 et à ses enfants. Un identifiant
+inconnu, étranger au compte ou désignant un enfant renvoie `404`.
+
+Les deux vues appliquent les mêmes bornes inclusives `from` et `to`, la même
+`currency` et le même filtre facultatif `kind`. Les entrées exceptionnelles de
+clôture, qui n'ont pas d'identifiant de catégorie, restent exposées dans les
+agrégats historiques. Une principale sans opération dans la période donne un
+détail vide. `categoryLevel` requiert `groupBy=category`. `parentCategoryId`
+est obligatoire uniquement avec `categoryLevel=subcategory`. Les combinaisons
+invalides renvoient `422`.
+
+La réponse ajoute `data.categoryLevel` et, pour le détail,
+`data.parentCategoryId`. Les seaux conservent `key`, `label`, `color`,
+`expense`, `income`, `net` et `count`. Dans ces vues, ils donnent aussi
+`icon` et `emoji` avec une valeur nullable. Les opérations affectées directement
+au parent utilisent la clé `direct` et le libellé « Sans sous-catégorie ».
+Sans `categoryLevel`, le contrat historique agrège toujours par identifiant
+exact et garde la même réponse.
+
+Par exemple, pour `from=2026-10-01&to=2026-10-31&currency=EUR&kind=DEPENSE`,
+la principale Transport totalise `"200.00"`. Son détail peut contenir
+Carburant à `"120.00"`, Transports en commun à `"50.00"` et `direct` à
+`"30.00"`.
